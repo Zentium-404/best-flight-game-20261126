@@ -45,10 +45,13 @@ function announce(message) {
 
 function runShot(name) {
   const scene = stageShot(name, world);
+  // The debrief panel needs the sortie verdict; without it the over-screen paints empty.
+  const shotResult = scene.screen === SCREEN_OVER ? outcome(world) : null;
   let painted = 0;
   function paint() {
     renderer.draw(world, scene.screen, hud, { pitch: 0, roll: 0, yaw: 0 },
-      { mission: getMission(scene.mission) });
+      { mission: getMission(scene.mission), result: shotResult });
+    drawOverlays(scene.screen, shotResult);
     painted += 1;
     if (painted < 2) {
       // Headless capture sometimes throttles rAF; a timer keeps the second paint moving.
@@ -56,6 +59,54 @@ function runShot(name) {
     } else window.__shotReady = true;
   }
   paint();
+}
+
+/** Panels over the 3D scene: the flight line (title), pause, and the debrief. Shared by the
+ * game loop and the screenshot path, so both paint identical chrome. */
+function panel(fraction, width) {
+  const height = 240;
+  const x = VIEW.width / 2 - width / 2;
+  const y = VIEW.height * fraction - height / 2;
+  context.fillStyle = 'rgba(8,12,20,0.72)';
+  context.fillRect(x, y, width, height);
+  context.strokeStyle = PALETTE.hudDim;
+  context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+}
+
+function text(value, x, y, size, color, align) {
+  context.font = `${size}px ${FONT}`;
+  context.fillStyle = color;
+  context.textAlign = align;
+  context.fillText(value, x, y);
+}
+
+function drawOverlays(current, verdict, missionId) {
+  if (current === SCREEN_PLAY) return;
+  const result = verdict !== undefined ? verdict : null;
+  if (current === SCREEN_TITLE) {
+    const mission = getMission(missionId ?? MISSIONS[0].id);
+    panel(0.4, 560);
+    text('DUSK RUNNER', VIEW.width / 2, VIEW.height * 0.4 - 78, 52, PALETTE.text, 'center');
+    text(mission.name, VIEW.width / 2, VIEW.height * 0.4 - 34, 28, PALETTE.ringLit, 'center');
+    text(mission.brief, VIEW.width / 2, VIEW.height * 0.4 + 2, 17, PALETTE.text, 'center');
+    text('Q / E choose sortie   ·   Space to fly', VIEW.width / 2, VIEW.height * 0.4 + 38, 15, PALETTE.hudDim, 'center');
+    text('W/S throttle  ·  arrows pitch  ·  Q/E roll  ·  A/D rudder  ·  P pause',
+      VIEW.width / 2, VIEW.height * 0.4 + 66, 13, PALETTE.hudDim, 'center');
+  } else if (current === SCREEN_PAUSED) {
+    panel(0.42, 320);
+    text('Paused', VIEW.width / 2, VIEW.height * 0.42 - 16, 40, PALETTE.text, 'center');
+    text('P to resume', VIEW.width / 2, VIEW.height * 0.42 + 26, 18, PALETTE.hudDim, 'center');
+  } else if (current === SCREEN_OVER) {
+    const won = result?.won;
+    panel(0.42, 620);
+    text(won ? 'SORTIE COMPLETE' : 'SORTIE FAILED', VIEW.width / 2, VIEW.height * 0.42 - 74, 42,
+      won ? PALETTE.hud : PALETTE.warn, 'center');
+    text(result?.title ?? '', VIEW.width / 2, VIEW.height * 0.42 - 34, 24, PALETTE.ringLit, 'center');
+    text(result?.detail ?? '', VIEW.width / 2, VIEW.height * 0.42, 17, PALETTE.text, 'center');
+    text(`Rings ${world.state.ringsPassed}/${world.rings.length}  ·  sortie time ${Math.round(world.state.time)} s`,
+      VIEW.width / 2, VIEW.height * 0.42 + 34, 15, PALETTE.hudDim, 'center');
+    text('Space for the flight line', VIEW.width / 2, VIEW.height * 0.42 + 66, 15, PALETTE.hudDim, 'center');
+  }
 }
 
 function runGame() {
@@ -143,53 +194,7 @@ function runGame() {
     audio.update(world.plane);
     renderer.draw(world, screen, hud, input.surfaces(),
       { mission: getMission(selectedMission), result });
-    drawOverlays(screen);
-  }
-
-  /** Panels over the 3D scene: the flight line (title), pause, and the debrief. */
-  function drawOverlays(current) {
-    if (current === SCREEN_PLAY) return;
-    if (current === SCREEN_TITLE) {
-      const mission = getMission(selectedMission);
-      panel(0.4, 560);
-      text('DUSK RUNNER', VIEW.width / 2, VIEW.height * 0.4 - 78, 52, PALETTE.text, 'center');
-      text(mission.name, VIEW.width / 2, VIEW.height * 0.4 - 34, 28, PALETTE.ringLit, 'center');
-      text(mission.brief, VIEW.width / 2, VIEW.height * 0.4 + 2, 17, PALETTE.text, 'center');
-      text('Q / E choose sortie   ·   Space to fly', VIEW.width / 2, VIEW.height * 0.4 + 38, 15, PALETTE.hudDim, 'center');
-      text('W/S throttle  ·  arrows pitch  ·  Q/E roll  ·  A/D rudder  ·  P pause',
-        VIEW.width / 2, VIEW.height * 0.4 + 66, 13, PALETTE.hudDim, 'center');
-    } else if (current === SCREEN_PAUSED) {
-      panel(0.42, 320);
-      text('Paused', VIEW.width / 2, VIEW.height * 0.42 - 16, 40, PALETTE.text, 'center');
-      text('P to resume', VIEW.width / 2, VIEW.height * 0.42 + 26, 18, PALETTE.hudDim, 'center');
-    } else if (current === SCREEN_OVER) {
-      const won = result?.won;
-      panel(0.42, 620);
-      text(won ? 'SORTIE COMPLETE' : 'SORTIE FAILED', VIEW.width / 2, VIEW.height * 0.42 - 74, 42,
-        won ? PALETTE.hud : PALETTE.warn, 'center');
-      text(result?.title ?? '', VIEW.width / 2, VIEW.height * 0.42 - 34, 24, PALETTE.ringLit, 'center');
-      text(result?.detail ?? '', VIEW.width / 2, VIEW.height * 0.42, 17, PALETTE.text, 'center');
-      text(`Rings ${world.state.ringsPassed}/${world.rings.length}  ·  sortie time ${Math.round(world.state.time)} s`,
-        VIEW.width / 2, VIEW.height * 0.42 + 34, 15, PALETTE.hudDim, 'center');
-      text('Space for the flight line', VIEW.width / 2, VIEW.height * 0.42 + 66, 15, PALETTE.hudDim, 'center');
-    }
-  }
-
-  function panel(fraction, width) {
-    const height = 240;
-    const x = VIEW.width / 2 - width / 2;
-    const y = VIEW.height * fraction - height / 2;
-    context.fillStyle = 'rgba(8,12,20,0.72)';
-    context.fillRect(x, y, width, height);
-    context.strokeStyle = PALETTE.hudDim;
-    context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
-  }
-
-  function text(value, x, y, size, color, align) {
-    context.font = `${size}px ${FONT}`;
-    context.fillStyle = color;
-    context.textAlign = align;
-    context.fillText(value, x, y);
+    drawOverlays(screen, result, selectedMission);
   }
 
   // Leaving the tab pauses a running sortie rather than letting the plane fly unseen.

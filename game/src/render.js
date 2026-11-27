@@ -69,11 +69,14 @@ export function createRenderer(canvas) {
    * here would make every quad collapse onto its last corner.
    */
   function project(px, py, pz, cam) {
+    // Camera-space transform, hand-rolled. Order matters: yaw → pitch → roll, each a
+    // single rotation, with right/forward derived from the yaw basis directly (a rotation
+    // matrix here was slower and read worse).
     const dx = px - cam.x, dy = py - cam.y, dz = pz - cam.z;
-    // Yaw: rotate so the nose points along +Z.
+    // Yaw: rotate so the nose points along +Z. Forward axis is (cos yaw, sin yaw);
+    // right is its left-perpendicular — swapping the sign here flips the world L/R,
+    // which is exactly the bug that once mirrored the terrain.
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
-    // Forward axis is (cos yaw, sin yaw); right is its perpendicular, so a point
-    // straight ahead of the camera lands at right = 0, forward = +Z.
     const right = dx * sy - dz * cy;
     const forward = dx * cy + dz * sy;
     // Pitch: rotate about the right axis.
@@ -198,7 +201,10 @@ export function createRenderer(canvas) {
       const line = [];
       for (let col = 0; col < COLS; col += 1) {
         const lateral = ((col / (COLS - 1)) * 2 - 1) * halfSpan;
-        // Forward is (cosH, sinH); lateral is its left perpendicular. Matches project().
+        // Same yaw basis project() uses: forward (cosH, sinH) plus its left perpendicular.
+        // Building the grid in this basis is what keeps the quads glued to the view —
+        // sampling world-space grid cells instead made the horizon rows slide sideways
+        // whenever the camera yawed.
         const wx = cam.x + cosH * depth + sinH * lateral;
         const wz = cam.z + sinH * depth - cosH * lateral;
         line.push({ wx, wz, h: world.heightAt(wx, wz) });
@@ -276,6 +282,8 @@ export function createRenderer(canvas) {
     context.lineTo(c3.x, c3.y);
     context.closePath();
     context.fill();
+    // Edge strokes: the strip's outline is what makes it read as tarmac instead of a
+    // brown smear when the sun haze washes it out at distance.
     context.strokeStyle = PALETTE.runwayEdge;
     context.lineWidth = 3;
     context.beginPath();
@@ -420,7 +428,8 @@ export function createRenderer(canvas) {
     context.lineTo(-span * 0.86, 1.9 * scale);
     context.closePath();
     context.fill();
-    // Dusk rim light along the leading edge, from the low sun.
+    // Dusk rim light along the leading edge, from the low sun — this is what makes the
+    // silhouette look lit rather than a flat cut-out.
     context.strokeStyle = 'rgba(250,190,120,0.8)';
     context.lineWidth = Math.max(1, 0.22 * scale);
     context.beginPath();
